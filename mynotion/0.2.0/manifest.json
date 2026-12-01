@@ -1,0 +1,40 @@
+{
+  "connections": {
+    "fields": null,
+    "kinds": [
+      "shared",
+      "own"
+    ],
+    "link": [],
+    "setup": []
+  },
+  "credentials": {
+    "keys": [
+      {
+        "key": "NOTION_TOKEN",
+        "note": "integration token (default identity; alternates via --token-env)",
+        "required": true,
+        "secret": true
+      }
+    ],
+    "scope": "project"
+  },
+  "deprecated": false,
+  "docs": {
+    "base": "",
+    "topics": []
+  },
+  "inventory": null,
+  "migrate_files": false,
+  "min_core": "0.0.2",
+  "name": "mynotion",
+  "post_install": [],
+  "protocol": 1,
+  "replacedBy": null,
+  "settings": null,
+  "state": false,
+  "summary": "Notion CLI over the REST API \u2014 pages AND databases. Publish markdown, create/upsert pages; create databases, add/query/update rows (data-source model, 2026-03-11), and archive. Personal, multi-workspace.",
+  "tables": false,
+  "title": "My Notion",
+  "version": "0.2.0"
+}
