@@ -1,0 +1,18 @@
+{
+  "name": "mynotion",
+  "tier": "ordinary",
+  "version": "0.2.1",
+  "python": ">=3.11",
+  "manifest": {
+    "path": "mynotion/0.2.1/manifest.json",
+    "sha256": "35ea34cf289650e34780984df645772e384b292a03427e499f4e9e098a982255"
+  },
+  "lock": {
+    "path": "mynotion/0.2.1/requirements.lock",
+    "sha256": "80e740f2fbafd5283ad626ad1ba63f0553dbbd476c073f1e794bde1009942f05"
+  },
+  "package": {
+    "path": "mynotion/0.2.1/agenium_mynotion-0.2.1-py3-none-any.whl",
+    "sha256": "e3a25066264b71806d42d5ae99a49ff392684b19654593767830b3b35acbb8cf"
+  }
+}

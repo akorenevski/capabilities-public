@@ -394,7 +394,7 @@ MAX_RETRIES = 3
 
 NAME = "mynotion"
 TITLE = "My Notion"
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 SUMMARY = ("Notion CLI over the REST API — pages AND databases. Publish "
            "markdown, create/upsert pages; create databases, add/query/update "
            "rows (data-source model, 2026-03-11), and archive. Personal, multi-workspace.")
@@ -403,6 +403,15 @@ CRED_KEYS = [
     {"key": "NOTION_TOKEN", "secret": True, "required": True,
      "note": "integration token (default identity; alternates via --token-env)"},
 ]
+# What a person is asked for (`agenium_sdk.capability`, CONN_FIELDS): a connection entry's own
+# fields, which `connection add` writes - one Notion workspace's integration token.
+CONN_FIELDS = [{'key': 'secret_env',
+  'label': 'Integration token',
+  'help': 'The Notion internal integration token of this workspace (ntn_...).',
+  'type': 'string',
+  'secret': True,
+  'required': True,
+  'env': 'NOTION_{ID}_TOKEN'}]
 WRITE_VERBS = {"publish", "append", "create", "upsert",
                "db-create", "db-add", "db-update", "archive",
                "comment", "comment-delete", "comment-edit", "attach",
