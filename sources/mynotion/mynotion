@@ -85,13 +85,15 @@ Commands — pages:
                                               Find pages and databases by TITLE
                                               among those shared with the
                                               integration, newest edit first.
-  agenium mynotion page-meta <page> [--parent P] [--title T]
+  agenium mynotion page-meta <page> [--parent P] [--title T] [--icon-emoji EMOJI]
                                               Move a page (with its subpages)
                                               under another page (Notion's move
                                               endpoint), and/or rename it. Read
                                               back after the move; a
                                               page Notion did not move is
                                               reported, not called "moved".
+                                              --icon-emoji '📄' sets a native
+                                              emoji and reads back the icon.
   agenium mynotion link <page> <target>               Put a link to <target> on <page>;
                                               it shows like a subpage while the
                                               target stays where it lives.
@@ -127,6 +129,7 @@ Commands — databases (data-source model, Notion-Version 2026-03-11):
                                               Returns database_id + data_source_id.
   agenium mynotion db-schema <db>                     Show a database's property schema.
   agenium mynotion db-meta <db> [--parent P] [--title T]
+        [--hide-data-source-title | --show-data-source-title]
                                               Move the database under another
                                               page and/or rename it. ONE verb,
                                               because it is ONE call
@@ -145,7 +148,12 @@ Commands — databases (data-source model, Notion-Version 2026-03-11):
                                               before anything moves, instead of
                                               arriving as a 404 that reads like
                                               a bad database id. Refuses (exit 6)
-                                              when neither flag is given.
+                                              when no change is requested.
+                                              For a linked database, use the
+                                              inline block's database ID (the
+                                              view's parent.database_id).
+                                              Both title visibility flags
+                                              read back show_data_source_title.
   agenium mynotion db-alter <db> [<props>|-] [--drop]  Add or change COLUMNS. Notion
                                               REPLACES a select's option list
                                               rather than merging it, so shrinking
@@ -238,6 +246,11 @@ Commands — views (a view is what makes a database readable):
                                               Notion.
   agenium mynotion view-update <view> [<json>|-]      Change name, filter, sorts or
                                               configuration of a view.
+                                              To hide empty board groups, get
+                                              the current configuration with
+                                              `view`, set group_by.hide_empty_groups
+                                              to true, and pass the configuration
+                                              back inside {"configuration": ...}.
   agenium mynotion view-delete <view>                 Delete a view.
 
 Commands — comments, files:
@@ -394,7 +407,7 @@ MAX_RETRIES = 3
 
 NAME = "mynotion"
 TITLE = "My Notion"
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 SUMMARY = ("Notion CLI over the REST API — pages AND databases. Publish "
            "markdown, create/upsert pages; create databases, add/query/update "
            "rows (data-source model, 2026-03-11), and archive. Personal, multi-workspace.")
@@ -1474,7 +1487,7 @@ def cmd_db_create(c: httpx.Client, parent: str, title_arg: str | None,
 
 
 def cmd_db_meta(c: httpx.Client, db: str, parent: str | None,
-                title: str | None) -> dict:
+                title: str | None, show_data_source_title: bool | None = None) -> dict:
     """Move a database under another page, and/or rename it.
 
     ONE verb rather than `db-move` + `db-rename`, because it is one call on
@@ -1492,11 +1505,9 @@ def cmd_db_meta(c: httpx.Client, db: str, parent: str | None,
     The move needs the current API version: on `2022-06-28` Notion answers
     `400 parent must be a database`; on the `2026-03-11` this client pins, 200.
     """
-    if parent is None and title is None:
-        _die(6, "nothing_to_change",
-             "db-meta changes a database's parent or its title, and neither "
-             "was given",
-             "pass --parent <page> and/or --title <text>")
+    if parent is None and title is None and show_data_source_title is None:
+        _die(6, "nothing_to_change", "no database metadata change requested",
+             "pass --parent, --title, --hide-data-source-title or --show-data-source-title")
     db_id = _to_uuid(db)
     body: dict = {}
     if parent is not None:
@@ -1519,17 +1530,30 @@ def cmd_db_meta(c: httpx.Client, db: str, parent: str | None,
         body["parent"] = {"type": "page_id", "page_id": parent_id}
     if title is not None:
         body["title"] = [{"type": "text", "text": {"content": title}}]
+    if show_data_source_title is not None:
+        body["show_data_source_title"] = show_data_source_title
     data = _request(c, "PATCH", f"/databases/{db_id}", body)
-    return {
+    out = {
         "object": "database",
         "database_id": data.get("id"),
         "title": "".join(t.get("plain_text", "") for t in (data.get("title") or [])),
         "parent": data.get("parent"),
         "url": data.get("url"),
         "action": "+".join(a for a in (("moved" if parent is not None else None),
-                                       ("renamed" if title is not None else None))
+                                       ("renamed" if title is not None else None),
+                                       ("title_visibility_updated"
+                                        if show_data_source_title is not None else None))
                            if a),
     }
+    if show_data_source_title is not None:
+        current = _request(c, "GET", f"/databases/{db_id}")
+        actual = current.get("show_data_source_title")
+        if actual is not show_data_source_title:
+            _die(5, "title_visibility_did_not_take",
+                 f"Notion read back show_data_source_title={actual!r}; "
+                 f"expected {show_data_source_title!r}")
+        out["show_data_source_title"] = actual
+    return out
 
 
 def cmd_link(c: httpx.Client, parent: str, target: str) -> dict:
@@ -1561,7 +1585,7 @@ def cmd_link(c: httpx.Client, parent: str, target: str) -> dict:
 
 
 def cmd_page_meta(c: httpx.Client, page: str, parent: str | None,
-                  title: str | None) -> dict:
+                  title: str | None, icon_emoji: str | None = None) -> dict:
     """Move a page under another page, and/or rename it.
 
     The sibling of `db-meta`, for the other object type. It existed as a gap
@@ -1582,10 +1606,11 @@ def cmd_page_meta(c: httpx.Client, page: str, parent: str | None,
     page or the workspace; for a database row use `db-update`, which knows the
     schema.
     """
-    if parent is None and title is None:
-        _die(6, "nothing_to_change",
-             "page-meta changes a page's parent or its title, and neither was given",
-             "pass --parent <page> and/or --title <text>")
+    if parent is None and title is None and icon_emoji is None:
+        _die(6, "nothing_to_change", "no page metadata change requested",
+             "pass --parent, --title or --icon-emoji")
+    if icon_emoji is not None and not icon_emoji.strip():
+        _die(6, "input", "--icon-emoji requires an emoji")
     page_id = _to_uuid(page)
     body: dict = {}
     if parent is not None:
@@ -1617,6 +1642,8 @@ def cmd_page_meta(c: httpx.Client, page: str, parent: str | None,
                  "for a database row use db-update, which knows the schema")
         body["properties"] = {title_key: {"title": [{"type": "text",
                                                      "text": {"content": title}}]}}
+    if icon_emoji is not None:
+        body["icon"] = {"type": "emoji", "emoji": icon_emoji}
     if parent is not None:
         _request(c, "POST", f"/pages/{page_id}/move",
                  {"parent": {"type": "page_id", "page_id": parent_id}})
@@ -1629,7 +1656,7 @@ def cmd_page_meta(c: httpx.Client, page: str, parent: str | None,
     # parent unchanged, so the first version of this verb reported "moved" about
     # a page that had not moved. A write verb that reports success from the
     # response it just sent is not a check.
-    _, data = _try_get(c, f"/pages/{page_id}")
+    data = _request(c, "GET", f"/pages/{page_id}")
     now_parent = data.get("parent") or {}
     out = {
         "object": "page",
@@ -1652,6 +1679,12 @@ def cmd_page_meta(c: httpx.Client, page: str, parent: str | None,
                  status=200)
     if title is not None:
         actions.append("renamed")
+    if icon_emoji is not None:
+        icon = data.get("icon") or {}
+        if icon.get("type") != "emoji" or icon.get("emoji") != icon_emoji:
+            _die(5, "icon_did_not_take", f"Notion did not read back the emoji icon {icon_emoji!r}")
+        out["icon"] = icon
+        actions.append("icon_updated")
     out["action"] = "+".join(actions)
     return out
 
@@ -2526,17 +2559,24 @@ def main() -> None:
     sp.add_argument("parent", help="page UUID or URL that gets the link")
     sp.add_argument("target", help="page UUID or URL the link points at")
 
-    sp = sub.add_parser("page-meta", help="move a page to another parent, or rename it")
+    sp = sub.add_parser("page-meta", help="move or rename a page, or set its emoji icon")
     sp.add_argument("page", help="page UUID or URL")
     sp.add_argument("--parent", default=None,
                     help="destination page UUID or URL (moves the page's children with it)")
     sp.add_argument("--title", default=None, help="new page title")
+    sp.add_argument("--icon-emoji", help="native emoji icon, e.g. '📄'")
 
-    sp = sub.add_parser("db-meta", help="move a database to another parent, or rename it")
+    sp = sub.add_parser("db-meta", help="move or rename a database, or set title visibility")
     sp.add_argument("db", help="database UUID or URL")
     sp.add_argument("--parent", default=None,
                     help="destination page UUID or URL (moves the rows with it)")
     sp.add_argument("--title", default=None, help="new database title")
+    visibility = sp.add_mutually_exclusive_group()
+    visibility.add_argument("--hide-data-source-title", dest="show_data_source_title",
+                            action="store_false", default=None,
+                            help="hide the inline database's data source title")
+    visibility.add_argument("--show-data-source-title", dest="show_data_source_title",
+                            action="store_true", help="show the data source title again")
 
     sp = sub.add_parser("users", help="list workspace users, or resolve one to its id")
     sp.add_argument("action", choices=["list", "get"], help="list | get")
@@ -2723,9 +2763,9 @@ def main() -> None:
         elif args.cmd == "link":
             _emit(cmd_link(c, args.parent, args.target))
         elif args.cmd == "page-meta":
-            _emit(cmd_page_meta(c, args.page, args.parent, args.title))
+            _emit(cmd_page_meta(c, args.page, args.parent, args.title, args.icon_emoji))
         elif args.cmd == "db-meta":
-            _emit(cmd_db_meta(c, args.db, args.parent, args.title))
+            _emit(cmd_db_meta(c, args.db, args.parent, args.title, args.show_data_source_title))
         elif args.cmd == "users":
             _emit(cmd_users(c, args.action, args.query,
                             args.from_db, args.save))
